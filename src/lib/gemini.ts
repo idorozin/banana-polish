@@ -4,9 +4,11 @@ let _ai: GoogleGenAI | null = null;
 
 function getAI(): GoogleGenAI {
   if (!_ai) {
-    const apiKey = process.env.GOOGLE_API_KEY;
+    const apiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
-      throw new Error("GOOGLE_API_KEY environment variable is not set");
+      // Log all env vars starting with GOOGLE or GEMINI for debugging
+      const relevant = Object.keys(process.env).filter(k => k.startsWith('GOOGLE') || k.startsWith('GEMINI'));
+      throw new Error(`GOOGLE_API_KEY environment variable is not set. Found env keys: ${relevant.join(', ') || '(none)'}`);
     }
     _ai = new GoogleGenAI({ apiKey });
   }
