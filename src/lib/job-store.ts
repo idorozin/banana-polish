@@ -4,8 +4,21 @@ import path from 'path';
 import fs from 'fs/promises';
 import type { JobState, JobStats, ImageEntry, ProgressEvent, ImageEntryJSON } from './types';
 
-const jobs = new Map<string, JobState>();
-const jobEmitters = new Map<string, EventEmitter>();
+// Persist across Next.js dev hot reloads by attaching to globalThis
+const globalStore = globalThis as unknown as {
+  __bananapolish_jobs?: Map<string, JobState>;
+  __bananapolish_emitters?: Map<string, EventEmitter>;
+};
+
+if (!globalStore.__bananapolish_jobs) {
+  globalStore.__bananapolish_jobs = new Map();
+}
+if (!globalStore.__bananapolish_emitters) {
+  globalStore.__bananapolish_emitters = new Map();
+}
+
+const jobs = globalStore.__bananapolish_jobs;
+const jobEmitters = globalStore.__bananapolish_emitters;
 
 const BASE_DIR = path.join(os.tmpdir(), 'bananapolish');
 

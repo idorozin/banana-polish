@@ -47,6 +47,7 @@ async function processOneImage(
     } catch (err: unknown) {
       lastError = err instanceof Error ? err : new Error(String(err));
       const msg = lastError.message || '';
+      console.error(`[BananaPolish] Error processing ${img.relativePath} (attempt ${attempt + 1}):`, msg);
       // Retry on rate limit (429) or server errors (5xx)
       if (msg.includes('429') || msg.includes('500') || msg.includes('503')) {
         const delay = Math.pow(2, attempt + 1) * 1000;

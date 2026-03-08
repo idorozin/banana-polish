@@ -64,7 +64,7 @@ export function useJobStatus(jobId: string | null) {
             if (data.imagePath) {
               const idx = newImages.findIndex(i => i.relativePath === data.imagePath);
               if (idx >= 0) {
-                newImages[idx] = { ...newImages[idx], status: data.imageStatus };
+                newImages[idx] = { ...newImages[idx], status: data.imageStatus, error: data.error };
               }
             }
             return {

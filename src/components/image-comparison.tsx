@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { StatusBadge } from './status-badge';
 import { ReviewControls } from './review-controls';
 import type { ImageEntryJSON } from '@/lib/types';
@@ -17,6 +17,8 @@ interface ImageComparisonProps {
 export function ImageComparison({ image, jobId, allImages, onClose, onReview, onNavigate }: ImageComparisonProps) {
   const [sliderPos, setSliderPos] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
+  const [viewMode, setViewMode] = useState<'slider' | 'side-by-side'>('side-by-side');
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const currentIndex = allImages.findIndex(i => i.relativePath === image.relativePath);
 
@@ -47,6 +49,9 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
 
   const hasRepaired = image.status !== 'pending' && image.status !== 'processing';
 
+  const originalSrc = `/api/image/${jobId}/${image.relativePath}?type=original&t=${image.processCount}`;
+  const repairedSrc = `/api/image/${jobId}/${image.relativePath}?type=repaired&t=${image.processCount}`;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/80 flex flex-col" onClick={onClose}>
       <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full p-4" onClick={e => e.stopPropagation()}>
@@ -58,6 +63,22 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
             <StatusBadge status={image.status} />
           </div>
           <div className="flex items-center gap-2">
+            {hasRepaired && (
+              <div className="flex border border-white/30 rounded overflow-hidden mr-4">
+                <button
+                  onClick={() => setViewMode('side-by-side')}
+                  className={`px-2 py-1 text-xs ${viewMode === 'side-by-side' ? 'bg-white/20 text-white' : 'text-white/60 hover:bg-white/10'}`}
+                >
+                  Side by Side
+                </button>
+                <button
+                  onClick={() => setViewMode('slider')}
+                  className={`px-2 py-1 text-xs ${viewMode === 'slider' ? 'bg-white/20 text-white' : 'text-white/60 hover:bg-white/10'}`}
+                >
+                  Slider
+                </button>
+              </div>
+            )}
             <button
               onClick={goPrev}
               disabled={currentIndex <= 0}
@@ -78,30 +99,53 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
 
         {/* Comparison area */}
         <div className="flex-1 flex items-center justify-center min-h-0">
-          {hasRepaired ? (
+          {hasRepaired && viewMode === 'side-by-side' ? (
+            <div className="flex gap-4 w-full h-full items-center justify-center" style={{ maxHeight: 'calc(100vh - 250px)' }}>
+              <div className="flex-1 flex flex-col items-center min-w-0">
+                <div className="text-white/60 text-xs mb-2">Original</div>
+                <img
+                  src={originalSrc}
+                  alt="Original"
+                  className="max-w-full max-h-full object-contain rounded-lg"
+                  style={{ maxHeight: 'calc(100vh - 300px)' }}
+                />
+              </div>
+              <div className="flex-1 flex flex-col items-center min-w-0">
+                <div className="text-white/60 text-xs mb-2">Repaired</div>
+                <img
+                  src={repairedSrc}
+                  alt="Repaired"
+                  className="max-w-full max-h-full object-contain rounded-lg"
+                  style={{ maxHeight: 'calc(100vh - 300px)' }}
+                />
+              </div>
+            </div>
+          ) : hasRepaired && viewMode === 'slider' ? (
             <div
-              className="relative w-full max-h-full aspect-auto overflow-hidden rounded-lg select-none"
-              style={{ maxHeight: 'calc(100vh - 250px)' }}
+              ref={containerRef}
+              className="relative overflow-hidden rounded-lg select-none inline-flex"
+              style={{ maxHeight: 'calc(100vh - 250px)', maxWidth: '100%' }}
               onMouseDown={() => setIsDragging(true)}
               onMouseUp={() => setIsDragging(false)}
               onMouseLeave={() => setIsDragging(false)}
               onMouseMove={handleMouseMove}
             >
-              {/* Repaired (background) */}
+              {/* Repaired (full, determines container size) */}
               <img
-                src={`/api/image/${jobId}/${image.relativePath}?type=repaired`}
+                src={repairedSrc}
                 alt="Repaired"
-                className="w-full h-full object-contain"
+                className="block max-w-full max-h-full object-contain"
+                style={{ maxHeight: 'calc(100vh - 250px)' }}
               />
-              {/* Original (clipped) */}
+              {/* Original (absolute overlay, clipped) */}
               <div
-                className="absolute inset-0 overflow-hidden"
+                className="absolute inset-0"
                 style={{ clipPath: `inset(0 ${100 - sliderPos}% 0 0)` }}
               >
                 <img
-                  src={`/api/image/${jobId}/${image.relativePath}?type=original`}
+                  src={originalSrc}
                   alt="Original"
-                  className="w-full h-full object-contain"
+                  className="block w-full h-full object-cover"
                 />
               </div>
               {/* Slider handle */}
@@ -119,7 +163,7 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
             </div>
           ) : (
             <img
-              src={`/api/image/${jobId}/${image.relativePath}?type=original`}
+              src={originalSrc}
               alt="Original"
               className="max-h-full max-w-full object-contain rounded-lg"
               style={{ maxHeight: 'calc(100vh - 250px)' }}
