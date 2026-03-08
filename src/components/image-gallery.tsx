@@ -81,7 +81,7 @@ export function ImageGallery({ images, jobId, selectedFolder, statusFilter, onSe
             <img
               src={`/api/image/${jobId}/${img.relativePath}?type=${
                 img.status === 'pending' || img.status === 'processing' ? 'original' : 'repaired'
-              }`}
+              }&t=${img.processCount}`}
               alt={img.filename}
               loading="lazy"
               className="w-full h-full object-cover"

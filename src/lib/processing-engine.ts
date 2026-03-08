@@ -129,6 +129,7 @@ export async function reprocessRejected(
       if (additionalPrompt && additionalPrompt !== basePrompt) {
         prompt += `\n\nAdditional instructions: ${additionalPrompt}`;
       }
+      console.log(`[BananaPolish] Reprocessing ${img.relativePath} with reason: "${img.reviewReason || '(none)'}"`);
       return prompt;
     }
   );

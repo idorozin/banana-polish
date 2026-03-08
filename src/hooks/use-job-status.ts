@@ -64,7 +64,12 @@ export function useJobStatus(jobId: string | null) {
             if (data.imagePath) {
               const idx = newImages.findIndex(i => i.relativePath === data.imagePath);
               if (idx >= 0) {
-                newImages[idx] = { ...newImages[idx], status: data.imageStatus, error: data.error };
+                newImages[idx] = {
+                  ...newImages[idx],
+                  status: data.imageStatus,
+                  error: data.error,
+                  processCount: (newImages[idx].processCount || 0) + (data.imageStatus === 'completed' ? 1 : 0),
+                };
               }
             }
             return {
