@@ -17,7 +17,7 @@ interface ImageComparisonProps {
 export function ImageComparison({ image, jobId, allImages, onClose, onReview, onNavigate }: ImageComparisonProps) {
   const [sliderPos, setSliderPos] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
-  const [viewMode, setViewMode] = useState<'slider' | 'side-by-side'>('side-by-side');
+  const [viewMode, setViewMode] = useState<'slider' | 'side-by-side'>('slider');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentIndex = allImages.findIndex(i => i.relativePath === image.relativePath);
@@ -54,12 +54,12 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 flex flex-col" onClick={onClose}>
-      <div className="flex-1 flex flex-col max-w-6xl mx-auto w-full p-4" onClick={e => e.stopPropagation()}>
+      <div className="flex-1 flex flex-col max-w-[96vw] mx-auto w-full p-3 sm:p-4" onClick={e => e.stopPropagation()}>
         {/* Header */}
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between mb-2 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button onClick={onClose} className="text-white hover:text-gray-300 text-lg">&times;</button>
-            <span className="text-white text-sm">{image.relativePath}</span>
+            <span className="text-white text-sm truncate">{image.relativePath}</span>
             <StatusBadge status={image.status} />
           </div>
           <div className="flex items-center gap-2">
@@ -100,14 +100,14 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
         {/* Comparison area */}
         <div className="flex-1 flex items-center justify-center min-h-0">
           {hasRepaired && viewMode === 'side-by-side' ? (
-            <div className="flex gap-4 w-full h-full items-center justify-center" style={{ maxHeight: 'calc(100vh - 250px)' }}>
+            <div className="flex flex-col lg:flex-row gap-4 w-full h-full items-center justify-center" style={{ maxHeight: 'calc(100vh - 170px)' }}>
               <div className="flex-1 flex flex-col items-center min-w-0">
                 <div className="text-white/60 text-xs mb-2">Original</div>
                 <img
                   src={originalSrc}
                   alt="Original"
                   className="max-w-full max-h-full object-contain rounded-lg"
-                  style={{ maxHeight: 'calc(100vh - 300px)' }}
+                  style={{ maxHeight: 'calc(100vh - 220px)' }}
                 />
               </div>
               <div className="flex-1 flex flex-col items-center min-w-0">
@@ -116,7 +116,7 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
                   src={repairedSrc}
                   alt="Repaired"
                   className="max-w-full max-h-full object-contain rounded-lg"
-                  style={{ maxHeight: 'calc(100vh - 300px)' }}
+                  style={{ maxHeight: 'calc(100vh - 220px)' }}
                 />
               </div>
             </div>
@@ -124,7 +124,7 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
             <div
               ref={containerRef}
               className="relative overflow-hidden rounded-lg select-none inline-flex"
-              style={{ maxHeight: 'calc(100vh - 250px)', maxWidth: '100%' }}
+              style={{ maxHeight: 'calc(100vh - 170px)', maxWidth: '100%' }}
               onMouseDown={() => setIsDragging(true)}
               onMouseUp={() => setIsDragging(false)}
               onMouseLeave={() => setIsDragging(false)}
@@ -135,7 +135,7 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
                 src={repairedSrc}
                 alt="Repaired"
                 className="block max-w-full max-h-full object-contain"
-                style={{ maxHeight: 'calc(100vh - 250px)' }}
+                style={{ maxHeight: 'calc(100vh - 170px)' }}
               />
               {/* Original (absolute overlay, clipped) */}
               <div
@@ -166,7 +166,7 @@ export function ImageComparison({ image, jobId, allImages, onClose, onReview, on
               src={originalSrc}
               alt="Original"
               className="max-h-full max-w-full object-contain rounded-lg"
-              style={{ maxHeight: 'calc(100vh - 250px)' }}
+              style={{ maxHeight: 'calc(100vh - 170px)' }}
             />
           )}
         </div>
