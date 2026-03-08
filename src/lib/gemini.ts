@@ -1,0 +1,50 @@
+import { GoogleGenAI } from "@google/genai";
+
+const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
+
+export interface RepairResult {
+  imageBuffer: Buffer;
+  mimeType: string;
+  text?: string;
+}
+
+export async function repairImage(
+  imageBuffer: Buffer,
+  mimeType: string,
+  prompt: string,
+  model: string
+): Promise<RepairResult> {
+  const base64Image = imageBuffer.toString("base64");
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: [
+      { text: prompt },
+      { inlineData: { mimeType, data: base64Image } },
+    ],
+    config: {
+      responseModalities: ['TEXT', 'IMAGE'],
+    },
+  });
+
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!parts) {
+    throw new Error("No response parts from Gemini API");
+  }
+
+  let textContent: string | undefined;
+  for (const part of parts) {
+    if (part.text) {
+      textContent = part.text;
+    }
+    if (part.inlineData) {
+      return {
+        imageBuffer: Buffer.from(part.inlineData.data!, "base64"),
+        mimeType: part.inlineData.mimeType || "image/png",
+        text: textContent,
+      };
+    }
+  }
+
+  throw new Error("No image returned from Gemini API");
+}
