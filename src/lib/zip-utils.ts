@@ -79,7 +79,7 @@ export async function createDownloadZip(
         const originalData = await fs.readFile(originalPath);
         zip.file(`${dir}${nameWithoutExt}_original${ext}`, originalData);
       } else {
-        // No repaired version — just include original
+        // No repaired version - just include original
         const originalData = await fs.readFile(originalPath);
         zip.file(`${dir}${img.filename}`, originalData);
       }

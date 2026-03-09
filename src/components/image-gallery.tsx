@@ -15,7 +15,11 @@ interface ImageGalleryProps {
 const PAGE_SIZE = 50;
 
 export function ImageGallery({ images, jobId, selectedFolder, statusFilter, onSelectImage }: ImageGalleryProps) {
-  const [page, setPage] = useState(0);
+  const filterKey = `${selectedFolder ?? ''}::${statusFilter}`;
+  const [paging, setPaging] = useState<{ filterKey: string; page: number }>({
+    filterKey,
+    page: 0,
+  });
 
   const filtered = useMemo(() => {
     let result = images;
@@ -29,12 +33,9 @@ export function ImageGallery({ images, jobId, selectedFolder, statusFilter, onSe
   }, [images, selectedFolder, statusFilter]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
-  const pageImages = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-
-  // Reset page when filters change
-  useMemo(() => {
-    setPage(0);
-  }, [selectedFolder, statusFilter]);
+  const maxPage = Math.max(0, totalPages - 1);
+  const currentPage = Math.min(paging.filterKey === filterKey ? paging.page : 0, maxPage);
+  const pageImages = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
   if (filtered.length === 0) {
     return (
@@ -51,18 +52,24 @@ export function ImageGallery({ images, jobId, selectedFolder, statusFilter, onSe
         {totalPages > 1 && (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setPage(p => Math.max(0, p - 1))}
-              disabled={page === 0}
+              onClick={() => setPaging(prev => ({
+                filterKey,
+                page: Math.max(0, (prev.filterKey === filterKey ? prev.page : 0) - 1),
+              }))}
+              disabled={currentPage === 0}
               className="px-2 py-1 text-xs border rounded disabled:opacity-30 hover:bg-gray-50"
             >
               Prev
             </button>
             <span className="text-xs text-gray-500">
-              {page + 1} / {totalPages}
+              {currentPage + 1} / {totalPages}
             </span>
             <button
-              onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
-              disabled={page >= totalPages - 1}
+              onClick={() => setPaging(prev => ({
+                filterKey,
+                page: Math.min(totalPages - 1, (prev.filterKey === filterKey ? prev.page : 0) + 1),
+              }))}
+              disabled={currentPage >= totalPages - 1}
               className="px-2 py-1 text-xs border rounded disabled:opacity-30 hover:bg-gray-50"
             >
               Next

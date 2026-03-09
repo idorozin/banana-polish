@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     const usePrompt = prompt || DEFAULT_REPAIR_PROMPT;
     const useConcurrency = Math.min(Math.max(concurrency || 5, 1), 10);
 
-    // Start processing async — don't await
+    // Start processing async - don't await
     processJob(jobId, usePrompt, useModel, useConcurrency).catch(err => {
       console.error(`Processing failed for job ${jobId}:`, err);
     });

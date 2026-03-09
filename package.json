@@ -1,12 +1,19 @@
 {
   "name": "banana-polish",
   "version": "0.1.0",
+  "description": "Batch photo restoration web app powered by Gemini image models.",
   "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run build"
   },
   "dependencies": {
     "@google/genai": "^1.44.0",

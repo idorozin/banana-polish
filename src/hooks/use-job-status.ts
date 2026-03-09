@@ -12,15 +12,17 @@ interface JobStatusState {
   lastImageUpdate: { path: string; status: string } | null;
 }
 
+const INITIAL_STATE: JobStatusState = {
+  phase: null,
+  stats: null,
+  images: [],
+  folders: [],
+  isConnected: false,
+  lastImageUpdate: null,
+};
+
 export function useJobStatus(jobId: string | null) {
-  const [state, setState] = useState<JobStatusState>({
-    phase: null,
-    stats: null,
-    images: [],
-    folders: [],
-    isConnected: false,
-    lastImageUpdate: null,
-  });
+  const [state, setState] = useState<JobStatusState>(INITIAL_STATE);
 
   const eventSourceRef = useRef<EventSource | null>(null);
 
@@ -34,7 +36,10 @@ export function useJobStatus(jobId: string | null) {
 
   useEffect(() => {
     if (!jobId) {
-      disconnect();
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
       return;
     }
 
@@ -105,5 +110,5 @@ export function useJobStatus(jobId: string | null) {
     };
   }, [jobId, disconnect]);
 
-  return state;
+  return jobId ? state : INITIAL_STATE;
 }
