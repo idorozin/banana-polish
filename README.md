@@ -14,6 +14,11 @@ Upload one ZIP file of images, run restoration in parallel, review each output, 
   - `both`: repaired image plus original copy (`_original` suffix)
   - `repaired-only`: repaired image only, fallback to original if missing
 
+## Examples
+
+![BananaPolish example 1](./public/examples/example-1.png)
+![BananaPolish example 2](./public/examples/example-2.png)
+
 ## Requirements
 
 - Node.js 20+
