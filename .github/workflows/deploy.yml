@@ -1,0 +1,18 @@
+# Copy this file to .github/workflows/deploy.yml in each app repo
+name: Trigger Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger deployment
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          token: ${{ secrets.DEPLOY_PAT }}
+          repository: idorozin/deployments
+          event-type: deploy
+          client-payload: '{"app": "${{ github.event.repository.name }}"}'
