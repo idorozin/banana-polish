@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
+import type { UploadInput } from '@/hooks/use-job';
 
 interface UploadZoneProps {
-  onUpload: (file: File) => Promise<void>;
+  onUpload: (input: UploadInput) => Promise<void>;
   progress: number;
   error: string | null;
 }
@@ -18,7 +19,7 @@ export function UploadZone({ onUpload, progress, error }: UploadZoneProps) {
       return;
     }
     setIsUploading(true);
-    await onUpload(file);
+    await onUpload({ kind: 'zip', file });
     setIsUploading(false);
   }, [onUpload]);
 

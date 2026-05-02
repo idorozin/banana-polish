@@ -154,6 +154,7 @@ export default function Home() {
         {/* Image Comparison Modal */}
         {selectedImage && job.jobId && (
           <ImageComparison
+            key={selectedImage.relativePath}
             image={selectedImage}
             jobId={job.jobId}
             allImages={job.images}

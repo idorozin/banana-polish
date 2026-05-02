@@ -59,13 +59,6 @@ export function ImageComparison({
   const currentIndex = allImages.findIndex(i => i.relativePath === image.relativePath);
 
   useEffect(() => {
-    const adj = readAdjustments(image.relativePath);
-    setRotation(adj.rotation);
-    setBrightness(adj.brightness);
-    setContrast(adj.contrast);
-  }, [image.relativePath]);
-
-  useEffect(() => {
     writeAdjustments(image.relativePath, { rotation, brightness, contrast });
   }, [image.relativePath, rotation, brightness, contrast]);
 
@@ -115,10 +108,6 @@ export function ImageComparison({
   const fullFit: React.CSSProperties = isQuarterTurn
     ? { maxWidth: '100vh', maxHeight: '100vw' }
     : { maxWidth: '100vw', maxHeight: '100vh' };
-  const halfFit: React.CSSProperties = isQuarterTurn
-    ? { maxWidth: '100vh', maxHeight: '50vw' }
-    : { maxWidth: '50vw', maxHeight: '100vh' };
-
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (!isDragging) return;
     const rect = e.currentTarget.getBoundingClientRect();
