@@ -4,9 +4,10 @@ import type { ImageStatus } from '@/lib/types';
 
 export const runtime = 'nodejs';
 
+// 'completed' clears any prior accept/reject and returns the image to "ready for review".
 interface ReviewItem {
   path: string;
-  decision: 'accepted' | 'rejected';
+  decision: 'accepted' | 'rejected' | 'completed';
   reason?: string;
 }
 

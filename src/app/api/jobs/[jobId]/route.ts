@@ -20,6 +20,7 @@ export async function GET(
     repairPrompt: job.repairPrompt,
     concurrency: job.concurrency,
     folders: job.folders,
+    repairOptions: job.repairOptions,
     images: jobImagesToJSON(job),
     stats: getJobStats(job),
   });

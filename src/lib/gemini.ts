@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { getModelCapabilities, type RepairOptions } from "./types";
 
 let _ai: GoogleGenAI | null = null;
 
@@ -25,9 +26,36 @@ export async function repairImage(
   imageBuffer: Buffer,
   mimeType: string,
   prompt: string,
-  model: string
+  model: string,
+  options?: RepairOptions
 ): Promise<RepairResult> {
   const base64Image = imageBuffer.toString("base64");
+
+  const caps = getModelCapabilities(model);
+  const config: Record<string, unknown> = {
+    responseModalities: ['TEXT', 'IMAGE'],
+  };
+  if (caps.temperature && options?.temperature !== undefined) {
+    config.temperature = options.temperature;
+  }
+  if (caps.thinkingLevels.length > 0 && options?.thinkingLevel && caps.thinkingLevels.includes(options.thinkingLevel)) {
+    config.thinkingConfig = { thinkingLevel: options.thinkingLevel };
+  }
+
+  const imageConfig: Record<string, string> = {};
+  if (caps.imageSizes.length > 0 && options?.imageSize && caps.imageSizes.includes(options.imageSize)) {
+    imageConfig.imageSize = options.imageSize;
+  }
+  if (
+    options?.aspectRatio &&
+    options.aspectRatio !== 'auto' &&
+    caps.aspectRatios.includes(options.aspectRatio)
+  ) {
+    imageConfig.aspectRatio = options.aspectRatio;
+  }
+  if (Object.keys(imageConfig).length > 0) {
+    config.imageConfig = imageConfig;
+  }
 
   const response = await getAI().models.generateContent({
     model,
@@ -35,9 +63,7 @@ export async function repairImage(
       { text: prompt },
       { inlineData: { mimeType, data: base64Image } },
     ],
-    config: {
-      responseModalities: ['TEXT', 'IMAGE'],
-    },
+    config,
   });
 
   const parts = response.candidates?.[0]?.content?.parts;

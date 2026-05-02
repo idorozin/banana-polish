@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useJob } from '@/hooks/use-job';
 import { UploadZone } from '@/components/upload-zone';
 import { ProcessingDashboard } from '@/components/processing-dashboard';
@@ -15,18 +15,17 @@ export default function Home() {
   const job = useJob();
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ImageStatus | 'all'>('all');
-  const [selectedImage, setSelectedImage] = useState<ImageEntryJSON | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
-  const handleReview = useCallback(async (reviews: Array<{ path: string; decision: 'accepted' | 'rejected'; reason?: string }>) => {
+  // Always derive the modal's image from the live images array so SSE updates flow through.
+  const selectedImage = useMemo<ImageEntryJSON | null>(
+    () => (selectedPath ? job.images.find(i => i.relativePath === selectedPath) ?? null : null),
+    [selectedPath, job.images],
+  );
+
+  const handleReview = useCallback(async (reviews: Array<{ path: string; decision: 'accepted' | 'rejected' | 'completed'; reason?: string }>) => {
     await job.submitReviews(reviews);
-    // Update selected image status locally for immediate feedback
-    if (selectedImage) {
-      const review = reviews.find(r => r.path === selectedImage.relativePath);
-      if (review) {
-        setSelectedImage(prev => prev ? { ...prev, status: review.decision, reviewReason: review.reason } : null);
-      }
-    }
-  }, [job, selectedImage]);
+  }, [job]);
 
   const hasRetryable = job.images.some(img => img.status === 'rejected' || img.status === 'failed');
 
@@ -115,7 +114,7 @@ export default function Home() {
                   jobId={job.jobId}
                   selectedFolder={selectedFolder}
                   statusFilter={statusFilter}
-                  onSelectImage={setSelectedImage}
+                  onSelectImage={(img) => setSelectedPath(img.relativePath)}
                 />
               </div>
             )}
@@ -146,7 +145,7 @@ export default function Home() {
                 jobId={job.jobId}
                 selectedFolder={selectedFolder}
                 statusFilter={statusFilter}
-                onSelectImage={setSelectedImage}
+                onSelectImage={(img) => setSelectedPath(img.relativePath)}
               />
             </div>
           </div>
@@ -158,9 +157,11 @@ export default function Home() {
             image={selectedImage}
             jobId={job.jobId}
             allImages={job.images}
-            onClose={() => setSelectedImage(null)}
+            jobModel={job.jobModel}
+            onClose={() => setSelectedPath(null)}
             onReview={handleReview}
-            onNavigate={setSelectedImage}
+            onNavigate={(img) => setSelectedPath(img.relativePath)}
+            onReprocessOne={job.reprocessOne}
           />
         )}
       </div>

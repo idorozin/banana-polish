@@ -2,7 +2,16 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useJobStatus } from './use-job-status';
-import type { ImageEntryJSON, JobPhase, JobStats } from '@/lib/types';
+import type { AspectRatio, ImageEntryJSON, ImageSize, JobPhase, JobStats, ThinkingLevel } from '@/lib/types';
+
+export interface ReprocessOneInput {
+  prompt?: string;
+  model?: string;
+  thinkingLevel?: ThinkingLevel;
+  imageSize?: ImageSize;
+  aspectRatio?: AspectRatio;
+  temperature?: number;
+}
 
 export type AppPhase = 'upload' | 'configure' | 'processing' | 'reviewing' | 'reprocessing' | 'complete';
 
@@ -10,6 +19,7 @@ const STORAGE_KEY = 'bananapolish:activeJobId';
 
 interface UseJobReturn {
   jobId: string | null;
+  jobModel: string | null;
   phase: AppPhase;
   stats: ReturnType<typeof useJobStatus>['stats'];
   images: ImageEntryJSON[];
@@ -18,9 +28,26 @@ interface UseJobReturn {
   isHydrating: boolean;
   lastImageUpdate: ReturnType<typeof useJobStatus>['lastImageUpdate'];
   upload: (file: File) => Promise<void>;
-  startProcessing: (config: { model: string; prompt: string; concurrency: number }) => Promise<void>;
-  submitReviews: (reviews: Array<{ path: string; decision: 'accepted' | 'rejected'; reason?: string }>) => Promise<void>;
-  reprocess: (config: { additionalPrompt?: string; model?: string; concurrency?: number }) => Promise<void>;
+  startProcessing: (config: {
+    model: string;
+    prompt: string;
+    concurrency: number;
+    thinkingLevel?: ThinkingLevel;
+    imageSize?: ImageSize;
+    aspectRatio?: AspectRatio;
+    temperature?: number;
+  }) => Promise<void>;
+  submitReviews: (reviews: Array<{ path: string; decision: 'accepted' | 'rejected' | 'completed'; reason?: string }>) => Promise<void>;
+  reprocess: (config: {
+    additionalPrompt?: string;
+    model?: string;
+    concurrency?: number;
+    thinkingLevel?: ThinkingLevel;
+    imageSize?: ImageSize;
+    aspectRatio?: AspectRatio;
+    temperature?: number;
+  }) => Promise<void>;
+  reprocessOne: (path: string, input: ReprocessOneInput) => Promise<void>;
   getDownloadUrl: (mode: 'both' | 'repaired-only') => string;
   uploadProgress: number;
   error: string | null;
@@ -43,8 +70,9 @@ export function useJob(): UseJobReturn {
   const [hydratedImages, setHydratedImages] = useState<ImageEntryJSON[]>([]);
   const [hydratedFolders, setHydratedFolders] = useState<string[]>([]);
   const [hydratedStats, setHydratedStats] = useState<JobStats | null>(null);
+  const [jobModel, setJobModel] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
-  const [reviewOverrides, setReviewOverrides] = useState<Map<string, { status: 'accepted' | 'rejected'; reason?: string }>>(new Map());
+  const [reviewOverrides, setReviewOverrides] = useState<Map<string, { status: 'accepted' | 'rejected' | 'completed'; reason?: string }>>(new Map());
   const didHydrate = useRef(false);
 
   // Subscribe to SSE only when there's an active server-side job.
@@ -64,6 +92,7 @@ export function useJob(): UseJobReturn {
       setHydratedImages(data.images || []);
       setHydratedFolders(data.folders || []);
       setHydratedStats(data.stats || null);
+      setJobModel(data.model || null);
       setReviewOverrides(new Map());
       return true;
     } catch {
@@ -155,20 +184,24 @@ export function useJob(): UseJobReturn {
         throw new Error(data.error || 'Failed to start processing');
       }
 
+      setJobModel(config.model);
       setLocalPhase('processing');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to start processing');
     }
   }, [jobId]);
 
-  const submitReviews = useCallback(async (reviews: Array<{ path: string; decision: 'accepted' | 'rejected'; reason?: string }>) => {
+  const submitReviews = useCallback(async (reviews: Array<{ path: string; decision: 'accepted' | 'rejected' | 'completed'; reason?: string }>) => {
     if (!jobId) return;
     setError(null);
 
     setReviewOverrides(prev => {
       const next = new Map(prev);
       for (const r of reviews) {
-        next.set(r.path, { status: r.decision, reason: r.reason });
+        // 'completed' means undo — store the override so the UI immediately shows
+        // Accept/Reject again, even on a freshly hydrated page where baseImages may
+        // still hold the prior accepted/rejected status.
+        next.set(r.path, { status: r.decision, reason: r.decision === 'completed' ? undefined : r.reason });
       }
       return next;
     });
@@ -212,6 +245,34 @@ export function useJob(): UseJobReturn {
     }
   }, [jobId]);
 
+  const reprocessOne = useCallback(async (path: string, input: ReprocessOneInput) => {
+    if (!jobId) return;
+    setError(null);
+
+    // Optimistically clear any rejection override so the live SSE status (processing → completed) wins.
+    setReviewOverrides(prev => {
+      if (!prev.has(path)) return prev;
+      const next = new Map(prev);
+      next.delete(path);
+      return next;
+    });
+
+    try {
+      const res = await fetch('/api/reprocess-one', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId, path, ...input }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Reprocess failed');
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Reprocess failed');
+    }
+  }, [jobId]);
+
   const getDownloadUrl = useCallback((mode: 'both' | 'repaired-only') => {
     return `/api/download/${jobId}?mode=${mode}`;
   }, [jobId]);
@@ -230,6 +291,7 @@ export function useJob(): UseJobReturn {
     setHydratedImages([]);
     setHydratedFolders([]);
     setHydratedStats(null);
+    setJobModel(null);
     setReviewOverrides(new Map());
     setError(null);
   }, []);
@@ -258,6 +320,7 @@ export function useJob(): UseJobReturn {
 
   return {
     jobId,
+    jobModel,
     phase,
     stats,
     images,
@@ -269,6 +332,7 @@ export function useJob(): UseJobReturn {
     startProcessing,
     submitReviews,
     reprocess,
+    reprocessOne,
     getDownloadUrl,
     uploadProgress,
     error,

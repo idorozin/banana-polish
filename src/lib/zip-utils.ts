@@ -1,9 +1,11 @@
 import JSZip from 'jszip';
+import sharp from 'sharp';
 import fs from 'fs/promises';
 import path from 'path';
 import { getMimeType, isImageFile } from './mime';
 import type { ImageEntry } from './types';
 import { getJob } from './job-store';
+import type { ImageAdjustments } from './image-adjustments';
 
 export async function extractZip(
   buffer: Buffer,
@@ -45,9 +47,44 @@ export async function extractZip(
   return images;
 }
 
+function isAdjusted(adj: ImageAdjustments | undefined): adj is ImageAdjustments {
+  return !!adj && (adj.rotation !== 0 || adj.brightness !== 100 || adj.contrast !== 100);
+}
+
+async function applyAdjustments(buf: Buffer, adj: ImageAdjustments): Promise<Buffer> {
+  let pipeline = sharp(buf, { failOn: 'none' });
+  const meta = await pipeline.metadata();
+  const fmt = meta.format ?? 'jpeg';
+
+  // CSS filter equivalents:
+  //   brightness(B%) → multiplies RGB by B/100  → sharp linear(B/100, 0)
+  //   contrast(C%)   → (input - 0.5) * C/100 + 0.5 → linear(C/100, 128*(1 - C/100))
+  // Combined linear: slope = (B/100)*(C/100), intercept = (B/100)*128*(1 - C/100)
+  const b = adj.brightness / 100;
+  const c = adj.contrast / 100;
+  const slope = b * c;
+  const intercept = b * 128 * (1 - c);
+
+  // sharp.rotate before color ops so the orientation is correct in the output bytes.
+  if (adj.rotation !== 0) {
+    pipeline = pipeline.rotate(adj.rotation, { background: '#000000' });
+  }
+  if (slope !== 1 || intercept !== 0) {
+    pipeline = pipeline.linear(slope, intercept);
+  }
+
+  // Re-encode in the source format so the file extension stays valid.
+  if (fmt === 'jpeg' || fmt === 'jpg') return pipeline.jpeg({ quality: 92 }).toBuffer();
+  if (fmt === 'png') return pipeline.png().toBuffer();
+  if (fmt === 'webp') return pipeline.webp({ quality: 92 }).toBuffer();
+  if (fmt === 'tiff') return pipeline.tiff().toBuffer();
+  return pipeline.jpeg({ quality: 92 }).toBuffer();
+}
+
 export async function createDownloadZip(
   jobId: string,
-  mode: 'both' | 'repaired-only'
+  mode: 'both' | 'repaired-only',
+  adjustments?: Record<string, ImageAdjustments>
 ): Promise<Buffer> {
   const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
@@ -58,7 +95,6 @@ export async function createDownloadZip(
     const repairedPath = path.join(job.basePath, 'repaired', img.relativePath);
     const originalPath = path.join(job.basePath, 'originals', img.relativePath);
 
-    // Check if repaired version exists
     let hasRepaired = false;
     try {
       await fs.access(repairedPath);
@@ -70,28 +106,33 @@ export async function createDownloadZip(
     const ext = path.extname(img.filename);
     const nameWithoutExt = img.filename.slice(0, -ext.length);
     const dir = img.directory ? img.directory + '/' : '';
+    const adj = adjustments?.[img.relativePath];
+    const transformed = isAdjusted(adj);
+
+    const readAndMaybeAdjust = async (p: string): Promise<Buffer> => {
+      const data = await fs.readFile(p);
+      if (!transformed) return data;
+      try {
+        return await applyAdjustments(data, adj);
+      } catch (err) {
+        console.warn(`Failed to apply adjustments for ${img.relativePath}:`, err);
+        return data;
+      }
+    };
 
     if (mode === 'both') {
-      // Repaired as original name, original with _original suffix
       if (hasRepaired) {
-        const repairedData = await fs.readFile(repairedPath);
-        zip.file(`${dir}${img.filename}`, repairedData);
+        zip.file(`${dir}${img.filename}`, await readAndMaybeAdjust(repairedPath));
         const originalData = await fs.readFile(originalPath);
         zip.file(`${dir}${nameWithoutExt}_original${ext}`, originalData);
       } else {
-        // No repaired version - just include original
-        const originalData = await fs.readFile(originalPath);
-        zip.file(`${dir}${img.filename}`, originalData);
+        zip.file(`${dir}${img.filename}`, await readAndMaybeAdjust(originalPath));
       }
     } else {
-      // Repaired only
       if (hasRepaired) {
-        const repairedData = await fs.readFile(repairedPath);
-        zip.file(`${dir}${img.filename}`, repairedData);
+        zip.file(`${dir}${img.filename}`, await readAndMaybeAdjust(repairedPath));
       } else {
-        // Fall back to original
-        const originalData = await fs.readFile(originalPath);
-        zip.file(`${dir}${img.filename}`, originalData);
+        zip.file(`${dir}${img.filename}`, await readAndMaybeAdjust(originalPath));
       }
     }
   }

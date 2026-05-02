@@ -14,6 +14,7 @@ import type {
   JobPhase,
   ImageStatus,
   JobSummary,
+  RepairOptions,
 } from './types';
 
 // In-memory write-through cache + emitters; survives Next.js dev hot reload.
@@ -95,6 +96,7 @@ function rowsToJobState(
     model: jobRow.model,
     concurrency: jobRow.concurrency,
     folders: jobRow.folders ?? [],
+    repairOptions: (jobRow.repairOptions as RepairOptions | null) ?? undefined,
   };
 }
 
@@ -181,7 +183,7 @@ export function getJobEmitter(id: string): EventEmitter | undefined {
 
 export async function updateJob(
   id: string,
-  updates: Partial<Pick<JobState, 'phase' | 'repairPrompt' | 'model' | 'concurrency'>>
+  updates: Partial<Pick<JobState, 'phase' | 'repairPrompt' | 'model' | 'concurrency' | 'repairOptions'>>
 ): Promise<void> {
   const cached = cache.get(id);
   if (cached) Object.assign(cached, updates);

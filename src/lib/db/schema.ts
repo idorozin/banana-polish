@@ -6,6 +6,7 @@ import {
   jsonb,
   primaryKey,
 } from "drizzle-orm/pg-core";
+import type { RepairOptions } from "../types";
 
 export const jobs = pgTable("jobs", {
   id: text("id").primaryKey(),
@@ -19,6 +20,7 @@ export const jobs = pgTable("jobs", {
   model: text("model").notNull(),
   concurrency: integer("concurrency").notNull().default(5),
   folders: jsonb("folders").$type<string[]>().notNull().default([]),
+  repairOptions: jsonb("repair_options").$type<RepairOptions>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

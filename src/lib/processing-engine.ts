@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { repairImage } from './gemini';
 import { getJob, updateImage, updateJob, getJobStats, emitProgress } from './job-store';
-import type { ImageEntry, JobState } from './types';
+import type { ImageEntry, JobState, RepairOptions } from './types';
 
 const MAX_RETRY_ATTEMPTS = 3;
 const RATE_LIMIT_WAIT_MS = 60_000;
@@ -32,7 +32,8 @@ async function processOneImage(
   job: JobState,
   img: ImageEntry,
   prompt: string,
-  model: string
+  model: string,
+  options?: RepairOptions
 ): Promise<ProcessOutcome> {
   await updateImage(job.id, img.relativePath, { status: 'processing' });
   emitProgress(job.id, {
@@ -47,7 +48,7 @@ async function processOneImage(
   const imageBuffer = await fs.readFile(originalPath);
 
   try {
-    const result = await repairImage(imageBuffer, img.mimeType, prompt, model);
+    const result = await repairImage(imageBuffer, img.mimeType, prompt, model, options);
     const repairedPath = path.join(job.basePath, 'repaired', img.relativePath);
     await fs.mkdir(path.dirname(repairedPath), { recursive: true });
     await fs.writeFile(repairedPath, result.imageBuffer);
@@ -95,15 +96,60 @@ export async function processJob(
   jobId: string,
   prompt: string,
   model: string,
-  concurrency: number
+  concurrency: number,
+  options?: RepairOptions
 ): Promise<void> {
   const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
 
-  await updateJob(jobId, { phase: 'processing', repairPrompt: prompt, model, concurrency });
+  await updateJob(jobId, {
+    phase: 'processing',
+    repairPrompt: prompt,
+    model,
+    concurrency,
+    repairOptions: options,
+  });
 
   const pending = Array.from(job.images.values()).filter(img => img.status === 'pending');
-  await runWithConcurrency(job, pending, prompt, model, concurrency);
+  await runWithConcurrency(job, pending, prompt, model, concurrency, undefined, options);
+
+  await updateJob(jobId, { phase: 'reviewing' });
+  emitProgress(jobId, { type: 'complete', jobId, stats: getJobStats(job) });
+}
+
+export interface ReprocessOneInput {
+  prompt?: string;
+  model?: string;
+  options?: RepairOptions;
+}
+
+export async function reprocessSingleImage(
+  jobId: string,
+  relativePath: string,
+  input: ReprocessOneInput = {}
+): Promise<void> {
+  const job = await getJob(jobId);
+  if (!job) throw new Error('Job not found');
+
+  const img = job.images.get(relativePath);
+  if (!img) throw new Error(`Image not found: ${relativePath}`);
+
+  await updateJob(jobId, { phase: 'reprocessing' });
+  await updateImage(jobId, relativePath, { status: 'pending', error: undefined });
+
+  // Refresh the in-memory entry so processOneImage sees the latest reviewReason/processCount.
+  const refreshed = (await getJob(jobId))?.images.get(relativePath) ?? img;
+
+  const basePrompt = input.prompt || job.repairPrompt;
+  const model = input.model || job.model;
+
+  let prompt = basePrompt;
+  if (refreshed.reviewReason) {
+    prompt += `\n\nPrevious restoration attempt was rejected. Feedback: "${refreshed.reviewReason}". Please address this specific feedback in your restoration.`;
+  }
+  console.log(`[BananaPolish] Single retry ${relativePath} with reason: "${refreshed.reviewReason || '(none)'}", model=${model}`);
+
+  await processOneImage(job, refreshed, prompt, model, input.options);
 
   await updateJob(jobId, { phase: 'reviewing' });
   emitProgress(jobId, { type: 'complete', jobId, stats: getJobStats(job) });
@@ -113,12 +159,18 @@ export async function reprocessRejected(
   jobId: string,
   additionalPrompt: string,
   model: string,
-  concurrency: number
+  concurrency: number,
+  options?: RepairOptions
 ): Promise<void> {
   const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
 
-  await updateJob(jobId, { phase: 'reprocessing' });
+  // Persist new options if provided; otherwise reuse what's already on the job.
+  await updateJob(jobId, {
+    phase: 'reprocessing',
+    ...(options ? { repairOptions: options } : {}),
+  });
+  const useOptions = options ?? job.repairOptions;
 
   // Retry both rejected (user-marked) and failed (API errors).
   const toRetry = Array.from(job.images.values()).filter(
@@ -146,7 +198,8 @@ export async function reprocessRejected(
       }
       console.log(`[BananaPolish] Retrying ${img.relativePath} with reason: "${img.reviewReason || '(none)'}"`);
       return prompt;
-    }
+    },
+    useOptions,
   );
 
   await updateJob(jobId, { phase: 'reviewing' });
@@ -159,7 +212,8 @@ async function runWithConcurrency(
   defaultPrompt: string,
   model: string,
   concurrency: number,
-  promptFn?: (img: ImageEntry) => string
+  promptFn?: (img: ImageEntry) => string,
+  options?: RepairOptions,
 ): Promise<void> {
   type QueueItem = {
     img: ImageEntry;
@@ -222,7 +276,7 @@ async function runWithConcurrency(
       }
 
       const prompt = promptFn ? promptFn(item.img) : defaultPrompt;
-      const outcome = await processOneImage(job, item.img, prompt, model);
+      const outcome = await processOneImage(job, item.img, prompt, model, options);
 
       if (outcome !== 'rate_limited') continue;
       activateGlobalCooldown();

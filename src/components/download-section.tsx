@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { JobStats } from '@/lib/types';
 import { AVAILABLE_MODELS } from '@/lib/types';
+import { getAllAdjustments } from '@/lib/image-adjustments';
 
 interface DownloadSectionProps {
   stats: JobStats | null;
@@ -16,7 +17,38 @@ export function DownloadSection({ stats, getDownloadUrl, onReprocess, hasRetryab
   const [reprocessPrompt, setReprocessPrompt] = useState('');
   const [showReprocess, setShowReprocess] = useState(false);
   const [retryModel, setRetryModel] = useState<string>(AVAILABLE_MODELS[0].id);
+  const [downloading, setDownloading] = useState(false);
   const retryCount = (stats?.rejected || 0) + (stats?.failed || 0);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const url = getDownloadUrl(mode);
+      const adjustments = getAllAdjustments();
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, adjustments }),
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = /filename="([^"]+)"/.exec(disposition);
+      const filename = match ? match[1] : 'download.zip';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="max-w-xl mx-auto space-y-6 p-6 bg-gray-50 rounded-xl">
@@ -136,12 +168,13 @@ export function DownloadSection({ stats, getDownloadUrl, onReprocess, hasRetryab
           </label>
         </div>
 
-        <a
-          href={getDownloadUrl(mode)}
-          className="block w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors text-center"
+        <button
+          onClick={handleDownload}
+          disabled={downloading}
+          className="block w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors text-center disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          Download ZIP
-        </a>
+          {downloading ? 'Preparing ZIP…' : 'Download ZIP'}
+        </button>
       </div>
     </div>
   );
