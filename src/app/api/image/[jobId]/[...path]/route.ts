@@ -11,7 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ jobId: string; path: string[] }> }
 ) {
   const { jobId, path: pathSegments } = await params;
-  const job = getJob(jobId);
+  const job = await getJob(jobId);
   if (!job) {
     return NextResponse.json({ error: 'Job not found' }, { status: 404 });
   }

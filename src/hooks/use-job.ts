@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useJobStatus } from './use-job-status';
-import type { ImageEntryJSON } from '@/lib/types';
+import type { ImageEntryJSON, JobPhase, JobStats } from '@/lib/types';
 
 export type AppPhase = 'upload' | 'configure' | 'processing' | 'reviewing' | 'reprocessing' | 'complete';
+
+const STORAGE_KEY = 'bananapolish:activeJobId';
 
 interface UseJobReturn {
   jobId: string | null;
@@ -13,6 +15,7 @@ interface UseJobReturn {
   images: ImageEntryJSON[];
   folders: string[];
   isConnected: boolean;
+  isHydrating: boolean;
   lastImageUpdate: ReturnType<typeof useJobStatus>['lastImageUpdate'];
   upload: (file: File) => Promise<void>;
   startProcessing: (config: { model: string; prompt: string; concurrency: number }) => Promise<void>;
@@ -21,6 +24,15 @@ interface UseJobReturn {
   getDownloadUrl: (mode: 'both' | 'repaired-only') => string;
   uploadProgress: number;
   error: string | null;
+  loadJob: (id: string) => Promise<void>;
+  clearJob: () => void;
+}
+
+function phaseFromJob(jobPhase: JobPhase): AppPhase {
+  // 'uploaded' from the server maps to client 'configure' (we have a job, no processing yet).
+  if (jobPhase === 'uploaded') return 'configure';
+  if (jobPhase === 'complete') return 'reviewing';
+  return jobPhase;
 }
 
 export function useJob(): UseJobReturn {
@@ -28,15 +40,67 @@ export function useJob(): UseJobReturn {
   const [localPhase, setLocalPhase] = useState<AppPhase>('upload');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [uploadedImages, setUploadedImages] = useState<ImageEntryJSON[]>([]);
-  const [uploadedFolders, setUploadedFolders] = useState<string[]>([]);
+  const [hydratedImages, setHydratedImages] = useState<ImageEntryJSON[]>([]);
+  const [hydratedFolders, setHydratedFolders] = useState<string[]>([]);
+  const [hydratedStats, setHydratedStats] = useState<JobStats | null>(null);
+  const [isHydrating, setIsHydrating] = useState(true);
   const [reviewOverrides, setReviewOverrides] = useState<Map<string, { status: 'accepted' | 'rejected'; reason?: string }>>(new Map());
+  const didHydrate = useRef(false);
 
+  // Subscribe to SSE only when there's an active server-side job.
   const sseState = useJobStatus(
-    localPhase === 'processing' || localPhase === 'reviewing' || localPhase === 'reprocessing' ? jobId : null
+    jobId && (localPhase === 'configure' || localPhase === 'processing' || localPhase === 'reviewing' || localPhase === 'reprocessing')
+      ? jobId
+      : null
   );
 
-  // Derive phase from SSE state
+  const hydrate = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/jobs/${id}`);
+      if (!res.ok) return false;
+      const data = await res.json();
+      setJobId(data.id);
+      setLocalPhase(phaseFromJob(data.phase as JobPhase));
+      setHydratedImages(data.images || []);
+      setHydratedFolders(data.folders || []);
+      setHydratedStats(data.stats || null);
+      setReviewOverrides(new Map());
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Hydrate on mount from localStorage
+  useEffect(() => {
+    if (didHydrate.current) return;
+    didHydrate.current = true;
+    if (typeof window === 'undefined') {
+      setIsHydrating(false);
+      return;
+    }
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (!stored) {
+      setIsHydrating(false);
+      return;
+    }
+    hydrate(stored).then((ok) => {
+      if (!ok) window.localStorage.removeItem(STORAGE_KEY);
+      setIsHydrating(false);
+    });
+  }, [hydrate]);
+
+  // Persist active jobId
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (jobId) {
+      window.localStorage.setItem(STORAGE_KEY, jobId);
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+  }, [jobId]);
+
+  // Derive phase from SSE state — server flips to 'reviewing' when processing completes.
   const phase: AppPhase = (() => {
     if (sseState.phase === 'reviewing' && (localPhase === 'processing' || localPhase === 'reprocessing')) {
       return 'reviewing';
@@ -66,8 +130,9 @@ export function useJob(): UseJobReturn {
 
       const data = await res.json();
       setJobId(data.jobId);
-      setUploadedImages(data.images || []);
-      setUploadedFolders(data.folders || []);
+      setHydratedImages(data.images || []);
+      setHydratedFolders(data.folders || []);
+      setHydratedStats(null);
       setLocalPhase('configure');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Upload failed');
@@ -100,7 +165,6 @@ export function useJob(): UseJobReturn {
     if (!jobId) return;
     setError(null);
 
-    // Apply overrides locally immediately for instant UI feedback
     setReviewOverrides(prev => {
       const next = new Map(prev);
       for (const r of reviews) {
@@ -152,8 +216,26 @@ export function useJob(): UseJobReturn {
     return `/api/download/${jobId}?mode=${mode}`;
   }, [jobId]);
 
-  // Apply review overrides on top of SSE/uploaded images
-  const baseImages = sseState.images.length > 0 ? sseState.images : uploadedImages;
+  const loadJob = useCallback(async (id: string) => {
+    setError(null);
+    setIsHydrating(true);
+    const ok = await hydrate(id);
+    setIsHydrating(false);
+    if (!ok) setError('Could not load that job');
+  }, [hydrate]);
+
+  const clearJob = useCallback(() => {
+    setJobId(null);
+    setLocalPhase('upload');
+    setHydratedImages([]);
+    setHydratedFolders([]);
+    setHydratedStats(null);
+    setReviewOverrides(new Map());
+    setError(null);
+  }, []);
+
+  // Apply review overrides on top of SSE/hydrated images.
+  const baseImages = sseState.images.length > 0 ? sseState.images : hydratedImages;
   const images = reviewOverrides.size > 0
     ? baseImages.map(img => {
         const override = reviewOverrides.get(img.relativePath);
@@ -164,7 +246,6 @@ export function useJob(): UseJobReturn {
       })
     : baseImages;
 
-  // Compute stats from the patched images so review overrides are reflected
   const stats = images.length > 0 ? {
     total: images.length,
     completed: images.filter(i => i.status === 'completed').length,
@@ -173,15 +254,16 @@ export function useJob(): UseJobReturn {
     processing: images.filter(i => i.status === 'processing').length,
     accepted: images.filter(i => i.status === 'accepted').length,
     rejected: images.filter(i => i.status === 'rejected').length,
-  } : sseState.stats;
+  } : sseState.stats || hydratedStats;
 
   return {
     jobId,
     phase,
     stats,
     images,
-    folders: sseState.folders.length > 0 ? sseState.folders : uploadedFolders,
+    folders: sseState.folders.length > 0 ? sseState.folders : hydratedFolders,
     isConnected: sseState.isConnected,
+    isHydrating,
     lastImageUpdate: sseState.lastImageUpdate,
     upload,
     startProcessing,
@@ -190,5 +272,7 @@ export function useJob(): UseJobReturn {
     getDownloadUrl,
     uploadProgress,
     error,
+    loadJob,
+    clearJob,
   };
 }

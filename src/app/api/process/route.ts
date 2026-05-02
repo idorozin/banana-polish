@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'jobId required' }, { status: 400 });
     }
 
-    const job = getJob(jobId);
+    const job = await getJob(jobId);
     if (!job) {
       return NextResponse.json({ error: 'Job not found' }, { status: 404 });
     }
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Cannot start processing in phase: ${job.phase}` }, { status: 400 });
     }
 
-    const useModel = model || 'gemini-2.5-flash-image';
+    const useModel = model || 'gemini-3.1-flash-image-preview';
     const usePrompt = prompt || DEFAULT_REPAIR_PROMPT;
     const useConcurrency = Math.min(Math.max(concurrency || 5, 1), 10);
 

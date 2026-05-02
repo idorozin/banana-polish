@@ -34,7 +34,7 @@ export function ProcessingDashboard({ isConfiguring, stats, imageCount, isConnec
           >
             {AVAILABLE_MODELS.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} - {m.description}
+                {m.name} ({m.id}) — {m.description}
               </option>
             ))}
           </select>

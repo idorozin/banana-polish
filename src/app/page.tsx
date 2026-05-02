@@ -8,6 +8,7 @@ import { FolderTree } from '@/components/folder-tree';
 import { ImageGallery } from '@/components/image-gallery';
 import { ImageComparison } from '@/components/image-comparison';
 import { DownloadSection } from '@/components/download-section';
+import { JobHistory } from '@/components/job-history';
 import type { ImageEntryJSON, ImageStatus } from '@/lib/types';
 
 export default function Home() {
@@ -27,19 +28,35 @@ export default function Home() {
     }
   }, [job, selectedImage]);
 
-  const hasRejected = job.images.some(img => img.status === 'rejected');
+  const hasRetryable = job.images.some(img => img.status === 'rejected' || img.status === 'failed');
 
   return (
     <main className="min-h-screen">
       {/* Header */}
       <header className="border-b px-6 py-4">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <h1 className="text-xl font-bold">BananaPolish</h1>
-          {job.phase !== 'upload' && job.stats && (
-            <span className="text-sm text-gray-500">
-              {job.stats.total} images
-            </span>
-          )}
+          <button
+            onClick={job.clearJob}
+            className="text-xl font-bold hover:opacity-70 transition"
+            title="Back to start"
+          >
+            BananaPolish
+          </button>
+          <div className="flex items-center gap-4">
+            {job.phase !== 'upload' && job.stats && (
+              <span className="text-sm text-gray-500">
+                {job.stats.total} images
+              </span>
+            )}
+            {job.jobId && (
+              <button
+                onClick={job.clearJob}
+                className="text-xs text-gray-500 hover:text-gray-900 px-2 py-1 border rounded"
+              >
+                New job
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -52,11 +69,14 @@ export default function Home() {
 
         {/* Upload Phase */}
         {job.phase === 'upload' && (
-          <UploadZone
-            onUpload={job.upload}
-            progress={job.uploadProgress}
-            error={job.error}
-          />
+          <div className="flex flex-col items-center">
+            <UploadZone
+              onUpload={job.upload}
+              progress={job.uploadProgress}
+              error={job.error}
+            />
+            <JobHistory onSelect={job.loadJob} />
+          </div>
         )}
 
         {/* Configure Phase */}
@@ -109,7 +129,7 @@ export default function Home() {
               stats={job.stats}
               getDownloadUrl={job.getDownloadUrl}
               onReprocess={job.reprocess}
-              hasRejected={hasRejected}
+              hasRetryable={hasRetryable}
             />
 
             <div className="flex gap-6">

@@ -49,7 +49,7 @@ export async function createDownloadZip(
   jobId: string,
   mode: 'both' | 'repaired-only'
 ): Promise<Buffer> {
-  const job = getJob(jobId);
+  const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
 
   const zip = new JSZip();

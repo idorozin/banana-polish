@@ -9,15 +9,13 @@ export async function GET(
   { params }: { params: Promise<{ jobId: string }> }
 ) {
   const { jobId } = await params;
-  const job = getJob(jobId);
+  const job = await getJob(jobId);
   if (!job) {
     return new Response('Job not found', { status: 404 });
   }
 
-  const emitter = getJobEmitter(jobId);
-  if (!emitter) {
-    return new Response('Job emitter not found', { status: 404 });
-  }
+  // getJob ensures the emitter exists for any cached/hydrated job.
+  const emitter = getJobEmitter(jobId)!;
 
   const stream = new ReadableStream({
     start(controller) {
@@ -36,7 +34,7 @@ export async function GET(
         type: 'init',
         jobId,
         phase: job.phase,
-        stats: getJobStats(jobId),
+        stats: getJobStats(job),
         images: jobImagesToJSON(job),
         folders: job.folders,
       });

@@ -1,8 +1,8 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { repairImage } from './gemini';
-import { getJob, updateImage, getJobStats, emitProgress } from './job-store';
-import type { ImageEntry } from './types';
+import { getJob, updateImage, updateJob, getJobStats, emitProgress } from './job-store';
+import type { ImageEntry, JobState } from './types';
 
 const MAX_RETRY_ATTEMPTS = 3;
 const RATE_LIMIT_WAIT_MS = 60_000;
@@ -13,57 +13,56 @@ function isRateLimitError(message: string): boolean {
   return message.includes('429');
 }
 
-function markImageFailed(jobId: string, img: ImageEntry, error: string): void {
-  updateImage(jobId, img.relativePath, {
+async function markImageFailed(job: JobState, img: ImageEntry, error: string): Promise<void> {
+  await updateImage(job.id, img.relativePath, {
     status: 'failed',
     error,
   });
-  emitProgress(jobId, {
+  emitProgress(job.id, {
     type: 'image-done',
-    jobId,
+    jobId: job.id,
     imagePath: img.relativePath,
     imageStatus: 'failed',
     error,
-    stats: getJobStats(jobId) || undefined,
+    stats: getJobStats(job),
   });
 }
 
 async function processOneImage(
-  jobId: string,
+  job: JobState,
   img: ImageEntry,
-  basePath: string,
   prompt: string,
   model: string
 ): Promise<ProcessOutcome> {
-  updateImage(jobId, img.relativePath, { status: 'processing' });
-  emitProgress(jobId, {
+  await updateImage(job.id, img.relativePath, { status: 'processing' });
+  emitProgress(job.id, {
     type: 'image-done',
-    jobId,
+    jobId: job.id,
     imagePath: img.relativePath,
     imageStatus: 'processing',
-    stats: getJobStats(jobId) || undefined,
+    stats: getJobStats(job),
   });
 
-  const originalPath = path.join(basePath, 'originals', img.relativePath);
+  const originalPath = path.join(job.basePath, 'originals', img.relativePath);
   const imageBuffer = await fs.readFile(originalPath);
 
   try {
     const result = await repairImage(imageBuffer, img.mimeType, prompt, model);
-    const repairedPath = path.join(basePath, 'repaired', img.relativePath);
+    const repairedPath = path.join(job.basePath, 'repaired', img.relativePath);
     await fs.mkdir(path.dirname(repairedPath), { recursive: true });
     await fs.writeFile(repairedPath, result.imageBuffer);
 
-    updateImage(jobId, img.relativePath, {
+    await updateImage(job.id, img.relativePath, {
       status: 'completed',
       processCount: img.processCount + 1,
       error: undefined,
     });
-    emitProgress(jobId, {
+    emitProgress(job.id, {
       type: 'image-done',
-      jobId,
+      jobId: job.id,
       imagePath: img.relativePath,
       imageStatus: 'completed',
-      stats: getJobStats(jobId) || undefined,
+      stats: getJobStats(job),
     });
     return 'completed';
   } catch (err: unknown) {
@@ -72,22 +71,22 @@ async function processOneImage(
     console.error(`[BananaPolish] Error processing ${img.relativePath}:`, msg);
 
     if (isRateLimitError(msg)) {
-      updateImage(jobId, img.relativePath, {
+      await updateImage(job.id, img.relativePath, {
         status: 'pending',
         error: `Rate limited (429). Retrying in ${Math.floor(RATE_LIMIT_WAIT_MS / 1000)}s.`,
       });
-      emitProgress(jobId, {
+      emitProgress(job.id, {
         type: 'image-done',
-        jobId,
+        jobId: job.id,
         imagePath: img.relativePath,
         imageStatus: 'pending',
         error: msg,
-        stats: getJobStats(jobId) || undefined,
+        stats: getJobStats(job),
       });
       return 'rate_limited';
     }
 
-    markImageFailed(jobId, img, msg);
+    await markImageFailed(job, img, msg);
     return 'failed';
   }
 }
@@ -98,20 +97,16 @@ export async function processJob(
   model: string,
   concurrency: number
 ): Promise<void> {
-  const job = getJob(jobId);
+  const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
 
-  job.phase = 'processing';
-  job.repairPrompt = prompt;
-  job.model = model;
-  job.concurrency = concurrency;
+  await updateJob(jobId, { phase: 'processing', repairPrompt: prompt, model, concurrency });
 
   const pending = Array.from(job.images.values()).filter(img => img.status === 'pending');
-  await runWithConcurrency(jobId, pending, job.basePath, prompt, model, concurrency);
+  await runWithConcurrency(job, pending, prompt, model, concurrency);
 
-  job.phase = 'reviewing';
-  const stats = getJobStats(jobId);
-  emitProgress(jobId, { type: 'complete', jobId, stats: stats || undefined });
+  await updateJob(jobId, { phase: 'reviewing' });
+  emitProgress(jobId, { type: 'complete', jobId, stats: getJobStats(job) });
 }
 
 export async function reprocessRejected(
@@ -120,24 +115,24 @@ export async function reprocessRejected(
   model: string,
   concurrency: number
 ): Promise<void> {
-  const job = getJob(jobId);
+  const job = await getJob(jobId);
   if (!job) throw new Error('Job not found');
 
-  job.phase = 'reprocessing';
+  await updateJob(jobId, { phase: 'reprocessing' });
 
-  const rejected = Array.from(job.images.values()).filter(img => img.status === 'rejected');
+  // Retry both rejected (user-marked) and failed (API errors).
+  const toRetry = Array.from(job.images.values()).filter(
+    img => img.status === 'rejected' || img.status === 'failed'
+  );
 
-  // Reset rejected to pending with individualized prompts
-  for (const img of rejected) {
-    updateImage(jobId, img.relativePath, { status: 'pending' });
+  for (const img of toRetry) {
+    await updateImage(jobId, img.relativePath, { status: 'pending', error: undefined });
   }
 
-  // Process each with combined prompt
   const basePrompt = job.repairPrompt || additionalPrompt;
   await runWithConcurrency(
-    jobId,
-    rejected,
-    job.basePath,
+    job,
+    toRetry,
     basePrompt,
     model,
     concurrency,
@@ -149,20 +144,18 @@ export async function reprocessRejected(
       if (additionalPrompt && additionalPrompt !== basePrompt) {
         prompt += `\n\nAdditional instructions: ${additionalPrompt}`;
       }
-      console.log(`[BananaPolish] Reprocessing ${img.relativePath} with reason: "${img.reviewReason || '(none)'}"`);
+      console.log(`[BananaPolish] Retrying ${img.relativePath} with reason: "${img.reviewReason || '(none)'}"`);
       return prompt;
     }
   );
 
-  job.phase = 'reviewing';
-  const stats = getJobStats(jobId);
-  emitProgress(jobId, { type: 'complete', jobId, stats: stats || undefined });
+  await updateJob(jobId, { phase: 'reviewing' });
+  emitProgress(jobId, { type: 'complete', jobId, stats: getJobStats(job) });
 }
 
 async function runWithConcurrency(
-  jobId: string,
+  job: JobState,
   images: ImageEntry[],
-  basePath: string,
   defaultPrompt: string,
   model: string,
   concurrency: number,
@@ -229,14 +222,14 @@ async function runWithConcurrency(
       }
 
       const prompt = promptFn ? promptFn(item.img) : defaultPrompt;
-      const outcome = await processOneImage(jobId, item.img, basePath, prompt, model);
+      const outcome = await processOneImage(job, item.img, prompt, model);
 
       if (outcome !== 'rate_limited') continue;
       activateGlobalCooldown();
 
       if (item.attempt >= MAX_RETRY_ATTEMPTS) {
-        markImageFailed(
-          jobId,
+        await markImageFailed(
+          job,
           item.img,
           `Rate limited (429) after ${MAX_RETRY_ATTEMPTS} attempts.`
         );

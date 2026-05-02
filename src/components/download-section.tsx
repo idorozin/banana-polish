@@ -2,18 +2,21 @@
 
 import { useState } from 'react';
 import type { JobStats } from '@/lib/types';
+import { AVAILABLE_MODELS } from '@/lib/types';
 
 interface DownloadSectionProps {
   stats: JobStats | null;
   getDownloadUrl: (mode: 'both' | 'repaired-only') => string;
-  onReprocess: (config: { additionalPrompt?: string }) => void;
-  hasRejected: boolean;
+  onReprocess: (config: { additionalPrompt?: string; model?: string }) => void;
+  hasRetryable: boolean;
 }
 
-export function DownloadSection({ stats, getDownloadUrl, onReprocess, hasRejected }: DownloadSectionProps) {
+export function DownloadSection({ stats, getDownloadUrl, onReprocess, hasRetryable }: DownloadSectionProps) {
   const [mode, setMode] = useState<'both' | 'repaired-only'>('both');
   const [reprocessPrompt, setReprocessPrompt] = useState('');
   const [showReprocess, setShowReprocess] = useState(false);
+  const [retryModel, setRetryModel] = useState<string>(AVAILABLE_MODELS[0].id);
+  const retryCount = (stats?.rejected || 0) + (stats?.failed || 0);
 
   return (
     <div className="max-w-xl mx-auto space-y-6 p-6 bg-gray-50 rounded-xl">
@@ -34,37 +37,57 @@ export function DownloadSection({ stats, getDownloadUrl, onReprocess, hasRejecte
         </div>
       )}
 
-      {hasRejected && (
+      {hasRetryable && (
         <div className="space-y-2">
           {!showReprocess ? (
             <button
               onClick={() => setShowReprocess(true)}
               className="w-full py-2.5 border-2 border-dashed border-red-300 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50 transition-colors"
             >
-              Re-process {stats?.rejected || 0} Rejected Images
+              Retry {retryCount} {retryCount === 1 ? 'Image' : 'Images'}
+              {(stats?.failed || 0) > 0 && ` (${stats?.failed} failed, ${stats?.rejected || 0} rejected)`}
             </button>
           ) : (
             <div className="p-4 border border-red-200 rounded-lg space-y-3">
               <p className="text-sm text-gray-600">
-                Rejected images will be re-processed using their rejection reasons as additional guidance.
-                Optionally add a global prompt below:
+                Failed and rejected images will be retried. Rejected ones reuse their feedback as guidance.
               </p>
-              <textarea
-                value={reprocessPrompt}
-                onChange={(e) => setReprocessPrompt(e.target.value)}
-                placeholder="Additional instructions for re-processing (optional)"
-                rows={3}
-                className="w-full p-2.5 border border-gray-300 rounded-lg text-sm resize-y"
-              />
+              <div>
+                <label className="block text-xs font-medium mb-1 text-gray-700">Model</label>
+                <select
+                  value={retryModel}
+                  onChange={(e) => setRetryModel(e.target.value)}
+                  className="w-full p-2 border border-gray-300 rounded-lg bg-white text-sm"
+                >
+                  {AVAILABLE_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.id}) — {m.description}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1 text-gray-700">Additional prompt (optional)</label>
+                <textarea
+                  value={reprocessPrompt}
+                  onChange={(e) => setReprocessPrompt(e.target.value)}
+                  placeholder="Extra instructions for the retry"
+                  rows={3}
+                  className="w-full p-2.5 border border-gray-300 rounded-lg text-sm resize-y"
+                />
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => {
-                    onReprocess({ additionalPrompt: reprocessPrompt || undefined });
+                    onReprocess({
+                      additionalPrompt: reprocessPrompt || undefined,
+                      model: retryModel,
+                    });
                     setShowReprocess(false);
                   }}
                   className="flex-1 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700"
                 >
-                  Start Re-processing
+                  Start Retry
                 </button>
                 <button
                   onClick={() => setShowReprocess(false)}

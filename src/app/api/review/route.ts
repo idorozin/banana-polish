@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'jobId and reviews required' }, { status: 400 });
     }
 
-    const job = getJob(jobId);
+    const job = await getJob(jobId);
     if (!job) {
       return NextResponse.json({ error: 'Job not found' }, { status: 404 });
     }
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     for (const review of reviews) {
       const img = job.images.get(review.path);
       if (img) {
-        updateImage(jobId, review.path, {
+        await updateImage(jobId, review.path, {
           status: review.decision as ImageStatus,
           reviewReason: review.reason || undefined,
         });
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       status: 'ok',
-      stats: getJobStats(jobId),
+      stats: getJobStats(job),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Review failed';
