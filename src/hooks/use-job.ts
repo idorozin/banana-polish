@@ -6,12 +6,19 @@ import type { AspectRatio, ImageEntryJSON, ImageSize, JobPhase, JobStats, Thinki
 
 export interface ReprocessOneInput {
   prompt?: string;
+  promptOverride?: string;
   model?: string;
   thinkingLevel?: ThinkingLevel;
   imageSize?: ImageSize;
   aspectRatio?: AspectRatio;
   temperature?: number;
 }
+
+// Source can be a single zip file (legacy) or a list of loose files with
+// relative paths (folder drop, folder picker, or multi-select images).
+export type UploadInput =
+  | { kind: 'zip'; file: File }
+  | { kind: 'files'; files: Array<{ file: File; relativePath: string }> };
 
 export type AppPhase = 'upload' | 'configure' | 'processing' | 'reviewing' | 'reprocessing' | 'complete';
 
@@ -20,6 +27,7 @@ const STORAGE_KEY = 'bananapolish:activeJobId';
 interface UseJobReturn {
   jobId: string | null;
   jobModel: string | null;
+  jobRepairPrompt: string | null;
   phase: AppPhase;
   stats: ReturnType<typeof useJobStatus>['stats'];
   images: ImageEntryJSON[];
@@ -27,7 +35,7 @@ interface UseJobReturn {
   isConnected: boolean;
   isHydrating: boolean;
   lastImageUpdate: ReturnType<typeof useJobStatus>['lastImageUpdate'];
-  upload: (file: File) => Promise<void>;
+  upload: (input: UploadInput) => Promise<void>;
   startProcessing: (config: {
     model: string;
     prompt: string;
@@ -71,6 +79,7 @@ export function useJob(): UseJobReturn {
   const [hydratedFolders, setHydratedFolders] = useState<string[]>([]);
   const [hydratedStats, setHydratedStats] = useState<JobStats | null>(null);
   const [jobModel, setJobModel] = useState<string | null>(null);
+  const [jobRepairPrompt, setJobRepairPrompt] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
   const [reviewOverrides, setReviewOverrides] = useState<Map<string, { status: 'accepted' | 'rejected' | 'completed'; reason?: string }>>(new Map());
   const didHydrate = useRef(false);
@@ -93,6 +102,7 @@ export function useJob(): UseJobReturn {
       setHydratedFolders(data.folders || []);
       setHydratedStats(data.stats || null);
       setJobModel(data.model || null);
+      setJobRepairPrompt(data.repairPrompt || null);
       setReviewOverrides(new Map());
       return true;
     } catch {
@@ -137,12 +147,19 @@ export function useJob(): UseJobReturn {
     return localPhase;
   })();
 
-  const upload = useCallback(async (file: File) => {
+  const upload = useCallback(async (input: UploadInput) => {
     setError(null);
     setUploadProgress(0);
 
     const formData = new FormData();
-    formData.append('file', file);
+    if (input.kind === 'zip') {
+      formData.append('file', input.file);
+    } else {
+      for (const { file } of input.files) {
+        formData.append('files', file);
+      }
+      formData.append('paths', JSON.stringify(input.files.map(f => f.relativePath)));
+    }
 
     try {
       const res = await fetch('/api/upload', {
@@ -185,6 +202,7 @@ export function useJob(): UseJobReturn {
       }
 
       setJobModel(config.model);
+      setJobRepairPrompt(config.prompt);
       setLocalPhase('processing');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to start processing');
@@ -292,6 +310,7 @@ export function useJob(): UseJobReturn {
     setHydratedFolders([]);
     setHydratedStats(null);
     setJobModel(null);
+    setJobRepairPrompt(null);
     setReviewOverrides(new Map());
     setError(null);
   }, []);
@@ -321,6 +340,7 @@ export function useJob(): UseJobReturn {
   return {
     jobId,
     jobModel,
+    jobRepairPrompt,
     phase,
     stats,
     images,

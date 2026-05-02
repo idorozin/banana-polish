@@ -158,6 +158,7 @@ export default function Home() {
             jobId={job.jobId}
             allImages={job.images}
             jobModel={job.jobModel}
+            jobRepairPrompt={job.jobRepairPrompt}
             onClose={() => setSelectedPath(null)}
             onReview={handleReview}
             onNavigate={(img) => setSelectedPath(img.relativePath)}

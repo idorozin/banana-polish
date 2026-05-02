@@ -10,6 +10,7 @@ interface ReprocessOneBody {
   jobId?: string;
   path?: string;
   prompt?: string;
+  promptOverride?: string;
   model?: string;
   thinkingLevel?: ThinkingLevel;
   imageSize?: ImageSize;
@@ -20,7 +21,7 @@ interface ReprocessOneBody {
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as ReprocessOneBody;
-    const { jobId, path, prompt, model, thinkingLevel, imageSize, aspectRatio, temperature } = body;
+    const { jobId, path, prompt, promptOverride, model, thinkingLevel, imageSize, aspectRatio, temperature } = body;
 
     if (!jobId || !path) {
       return NextResponse.json({ error: 'jobId and path required' }, { status: 400 });
@@ -49,6 +50,7 @@ export async function POST(request: NextRequest) {
 
     reprocessSingleImage(jobId, path, {
       prompt,
+      promptOverride,
       model,
       options: { thinkingLevel, imageSize, aspectRatio, temperature },
     }).catch(err => {

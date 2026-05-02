@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AVAILABLE_MODELS,
   getModelCapabilities,
@@ -17,32 +17,53 @@ export interface RejectKnobs {
   temperature: number;
 }
 
+type PromptMode = 'template' | 'freestyle';
+
 interface RejectPanelProps {
   initialReason?: string;
+  basePrompt: string;
   knobs: RejectKnobs;
   onChangeKnobs: (next: RejectKnobs) => void;
   onCancel: () => void;
   onRejectOnly: (reason: string) => void;
-  onRejectAndRetry: (reason: string, knobs: RejectKnobs) => void;
+  onRejectAndRetry: (reason: string, knobs: RejectKnobs, promptOverride?: string) => void;
+}
+
+// Mirror of the server-side template in processing-engine.ts.
+function assembleTemplatePrompt(basePrompt: string, reason: string): string {
+  if (!reason.trim()) return basePrompt;
+  return `${basePrompt}\n\nPrevious restoration attempt was rejected. Feedback: "${reason}". Please address this specific feedback in your restoration.`;
 }
 
 export function RejectPanel({
   initialReason = '',
+  basePrompt,
   knobs,
   onChangeKnobs,
   onCancel,
   onRejectOnly,
   onRejectAndRetry,
 }: RejectPanelProps) {
+  const [mode, setMode] = useState<PromptMode>('template');
   const [reason, setReason] = useState(initialReason);
+  const [freestyle, setFreestyle] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     textareaRef.current?.focus();
-  }, []);
+  }, [mode]);
 
   const caps = getModelCapabilities(knobs.model);
-  const trimmed = reason.trim();
+  const trimmedReason = reason.trim();
+  const trimmedFreestyle = freestyle.trim();
+
+  const templatePrompt = useMemo(
+    () => assembleTemplatePrompt(basePrompt, reason),
+    [basePrompt, reason],
+  );
+
+  const finalPrompt = mode === 'freestyle' ? freestyle : templatePrompt;
 
   // When the model changes, snap stale option values to ones the new model supports.
   const handleModelChange = (model: string) => {
@@ -59,8 +80,24 @@ export function RejectPanel({
     onChangeKnobs({ ...knobs, model, thinkingLevel, imageSize, aspectRatio });
   };
 
-  const submitRetry = () => onRejectAndRetry(trimmed, knobs);
-  const submitReject = () => onRejectOnly(trimmed);
+  const switchMode = (next: PromptMode) => {
+    if (next === mode) return;
+    if (next === 'freestyle' && !freestyle) {
+      // Seed the freestyle editor with whatever the template would currently produce
+      // so the user can edit instead of starting from scratch.
+      setFreestyle(templatePrompt);
+    }
+    setMode(next);
+  };
+
+  const submitRetry = () => {
+    if (mode === 'freestyle') {
+      onRejectAndRetry(trimmedReason, knobs, trimmedFreestyle || undefined);
+    } else {
+      onRejectAndRetry(trimmedReason, knobs);
+    }
+  };
+  const submitReject = () => onRejectOnly(trimmedReason);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -76,7 +113,7 @@ export function RejectPanel({
     <div
       role="dialog"
       aria-label="Reject image"
-      className="w-[380px] max-w-[92vw] rounded-2xl bg-zinc-900/95 backdrop-blur-md border border-white/15 shadow-2xl text-white p-4 space-y-3"
+      className="w-[420px] max-w-[92vw] rounded-2xl bg-zinc-900/95 backdrop-blur-md border border-white/15 shadow-2xl text-white p-4 space-y-3"
       onKeyDown={handleKeyDown}
       onClick={(e) => e.stopPropagation()}
     >
@@ -92,18 +129,77 @@ export function RejectPanel({
         </button>
       </div>
 
-      <label className="block">
-        <span className="text-xs text-white/70 mb-1 block">Reason (used as feedback for the retry)</span>
-        <textarea
-          ref={textareaRef}
-          rows={3}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="What's wrong with this restoration?"
-          className="w-full px-3 py-2 text-sm bg-black/40 border border-white/15 rounded-lg placeholder-white/40 focus:outline-none focus:border-white/40 resize-y"
-          dir="auto"
-        />
-      </label>
+      <div className="flex items-center gap-1 rounded-md border border-white/15 bg-black/40 p-0.5">
+        <button
+          onClick={() => switchMode('template')}
+          className={`flex-1 px-2 py-1 text-xs rounded ${
+            mode === 'template' ? 'bg-white/20 text-white' : 'text-white/60 hover:bg-white/10'
+          }`}
+          title="Add a short reason; we wrap it in the standard rejection template"
+        >
+          Template
+        </button>
+        <button
+          onClick={() => switchMode('freestyle')}
+          className={`flex-1 px-2 py-1 text-xs rounded ${
+            mode === 'freestyle' ? 'bg-white/20 text-white' : 'text-white/60 hover:bg-white/10'
+          }`}
+          title="Write the full prompt yourself, overriding the base prompt"
+        >
+          Freestyle
+        </button>
+      </div>
+
+      {mode === 'template' ? (
+        <label className="block">
+          <span className="text-xs text-white/70 mb-1 block">Reason (used as feedback for the retry)</span>
+          <textarea
+            ref={textareaRef}
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="What's wrong with this restoration?"
+            className="w-full px-3 py-2 text-sm bg-black/40 border border-white/15 rounded-lg placeholder-white/40 focus:outline-none focus:border-white/40 resize-y"
+            dir="auto"
+          />
+        </label>
+      ) : (
+        <label className="block">
+          <span className="text-xs text-white/70 mb-1 block">
+            Full prompt (overrides the base prompt entirely)
+          </span>
+          <textarea
+            ref={textareaRef}
+            rows={8}
+            value={freestyle}
+            onChange={(e) => setFreestyle(e.target.value)}
+            placeholder="Write the entire prompt sent to the model…"
+            className="w-full px-3 py-2 text-sm bg-black/40 border border-white/15 rounded-lg placeholder-white/40 focus:outline-none focus:border-white/40 resize-y font-mono"
+            dir="auto"
+          />
+          <span className="text-[10px] text-white/40 mt-1 block">
+            The job&apos;s base prompt and the rejection template are skipped — only this text is sent.
+          </span>
+        </label>
+      )}
+
+      <div>
+        <button
+          onClick={() => setPreviewOpen((v) => !v)}
+          className="text-xs text-white/70 hover:text-white underline-offset-2 hover:underline"
+          aria-expanded={previewOpen}
+        >
+          {previewOpen ? 'Hide' : 'Show'} full prompt preview
+        </button>
+        {previewOpen && (
+          <pre
+            className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 text-[11px] leading-relaxed bg-black/60 border border-white/10 rounded-md text-white/85"
+            dir="auto"
+          >
+{finalPrompt || <span className="text-white/40">(empty)</span>}
+          </pre>
+        )}
+      </div>
 
       <div className="space-y-2.5 pt-1">
         <Field label="Model">
@@ -191,7 +287,8 @@ export function RejectPanel({
         </button>
         <button
           onClick={submitRetry}
-          className="px-3 py-1.5 text-xs rounded-md bg-red-600 text-white font-medium hover:bg-red-700"
+          disabled={mode === 'freestyle' && !trimmedFreestyle}
+          className="px-3 py-1.5 text-xs rounded-md bg-red-600 text-white font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed"
           title="Reject and immediately reprocess (⌘/Ctrl+Enter)"
         >
           Reject &amp; Retry

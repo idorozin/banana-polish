@@ -119,6 +119,7 @@ export async function processJob(
 
 export interface ReprocessOneInput {
   prompt?: string;
+  promptOverride?: string;
   model?: string;
   options?: RepairOptions;
 }
@@ -140,14 +141,20 @@ export async function reprocessSingleImage(
   // Refresh the in-memory entry so processOneImage sees the latest reviewReason/processCount.
   const refreshed = (await getJob(jobId))?.images.get(relativePath) ?? img;
 
-  const basePrompt = input.prompt || job.repairPrompt;
   const model = input.model || job.model;
 
-  let prompt = basePrompt;
-  if (refreshed.reviewReason) {
-    prompt += `\n\nPrevious restoration attempt was rejected. Feedback: "${refreshed.reviewReason}". Please address this specific feedback in your restoration.`;
+  let prompt: string;
+  if (input.promptOverride && input.promptOverride.trim()) {
+    prompt = input.promptOverride;
+    console.log(`[BananaPolish] Single retry ${relativePath} with FREESTYLE prompt override, model=${model}`);
+  } else {
+    const basePrompt = input.prompt || job.repairPrompt;
+    prompt = basePrompt;
+    if (refreshed.reviewReason) {
+      prompt += `\n\nPrevious restoration attempt was rejected. Feedback: "${refreshed.reviewReason}". Please address this specific feedback in your restoration.`;
+    }
+    console.log(`[BananaPolish] Single retry ${relativePath} with reason: "${refreshed.reviewReason || '(none)'}", model=${model}`);
   }
-  console.log(`[BananaPolish] Single retry ${relativePath} with reason: "${refreshed.reviewReason || '(none)'}", model=${model}`);
 
   await processOneImage(job, refreshed, prompt, model, input.options);
 

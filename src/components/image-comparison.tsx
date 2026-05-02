@@ -17,6 +17,7 @@ interface ImageComparisonProps {
   jobId: string;
   allImages: ImageEntryJSON[];
   jobModel: string | null;
+  jobRepairPrompt: string | null;
   onClose: () => void;
   onReview: (reviews: Array<{ path: string; decision: 'accepted' | 'rejected' | 'completed'; reason?: string }>) => Promise<void> | void;
   onNavigate: (image: ImageEntryJSON) => void;
@@ -36,6 +37,7 @@ export function ImageComparison({
   jobId,
   allImages,
   jobModel,
+  jobRepairPrompt,
   onClose,
   onReview,
   onNavigate,
@@ -152,7 +154,7 @@ export function ImageComparison({
     setRejectOpen(false);
   }, [image.relativePath, onReview]);
 
-  const handleRejectAndRetry = useCallback(async (reason: string, k: RejectKnobs) => {
+  const handleRejectAndRetry = useCallback(async (reason: string, k: RejectKnobs, promptOverride?: string) => {
     setRejectOpen(false);
     // Await the review so the reviewReason is persisted server-side before the retry reads it.
     await onReview([{ path: image.relativePath, decision: 'rejected', reason: reason || undefined }]);
@@ -162,6 +164,7 @@ export function ImageComparison({
       imageSize: k.imageSize,
       aspectRatio: k.aspectRatio,
       temperature: k.temperature,
+      promptOverride,
     });
   }, [image.relativePath, onReview, onReprocessOne]);
 
@@ -365,6 +368,7 @@ export function ImageComparison({
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30" onClick={stop}>
           <RejectPanel
             initialReason={image.reviewReason || ''}
+            basePrompt={jobRepairPrompt || ''}
             knobs={knobs}
             onChangeKnobs={setKnobs}
             onCancel={() => setRejectOpen(false)}
